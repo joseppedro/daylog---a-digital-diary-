@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="pt-pt" data-theme="light" data-accent="purple" data-font="system">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Daylog</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+    <style>
+        :root { --primary-color: #6c5ce7; --bg-color: #f0f2f5; --card-bg: #ffffff; --text-color: #2d3436; --tab-bg: #ffffff; }
+        
+        html[data-font="system"] { --user-font: system-ui; }
+        html[data-font="serif"]  { --user-font: 'Georgia', serif; }
+        html[data-font="mono"]   { --user-font: 'Courier New', monospace; }
+
+        html[data-accent="purple"] { --primary-color: #6c5ce7; }
+        html[data-accent="blue"]   { --primary-color: #0984e3; }
+        html[data-accent="green"]  { --primary-color: #00b894; }
+        html[data-accent="pink"]   { --primary-color: #fd79a8; }
+        html[data-accent="orange"] { --primary-color: #e17055; }
+
+        html[data-theme="dark"] { --bg-color: #121212; --card-bg: #1e1e1e; --text-color: #e0e0e0; --tab-bg: #1e1e1e; }
+
+        body { font-family: var(--user-font); background-color: var(--bg-color); color: var(--text-color); margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+        
+        header { padding: 15px; background: var(--card-bg); display: flex; align-items: center; z-index: 100; border-bottom: 1px solid rgba(0,0,0,0.05); flex-shrink: 0; }
+        .back-btn { font-size: 1.2rem; cursor: pointer; width: 40px; display: none; }
+        header h1 { flex: 1; text-align: center; font-size: 1.1rem; color: var(--primary-color); margin: 0; font-weight: 800; }
+
+        .content-area { flex: 1; overflow-y: auto; padding: 15px; -webkit-overflow-scrolling: touch; }
+        .page { display: none; min-height: 100%; }
+        .page.active { display: block; }
+
+        .entry-card { background: var(--card-bg); padding: 15px; border-radius: 20px; border-left: 5px solid var(--primary-color); margin-bottom: 15px; box-shadow: 0 4px 10px rgba(0,0,0,0.03); position: relative; }
+        .delete-entry-btn { position: absolute; top: 15px; right: 15px; color: #ff7675; cursor: pointer; padding: 5px; opacity: 0.6; }
+        
+        .entry-body img { max-width: 100%; border-radius: 12px; margin-top: 10px; display: block; }
+        .entry-body audio { width: 100%; margin-top: 10px; }
+
+        .toolbar { display: flex; gap: 15px; padding: 12px; background: var(--bg-color); border-radius: 15px; margin-bottom: 15px; align-items: center; }
+        .toolbar i { cursor: pointer; font-size: 1.2rem; color: var(--text-color); }
+        .word-count { font-size: 0.7rem; font-weight: bold; color: var(--primary-color); background: var(--card-bg); padding: 4px 10px; border-radius: 10px; }
+
+        .settings-group { background: var(--card-bg); padding: 18px; border-radius: 25px; margin-bottom: 15px; }
+        .setting-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid rgba(0,0,0,0.05); }
+        .toggle-btn { padding: 8px 15px; border-radius: 20px; border: 2px solid var(--primary-color); background: none; color: var(--primary-color); font-weight: bold; cursor: pointer; font-size: 0.75rem; }
+
+        #map { height: 350px; width: 100%; border-radius: 25px; margin-bottom: 20px; }
+        
+        .tab-bar { background: var(--tab-bg); height: 75px; display: flex; border-top: 1px solid rgba(0,0,0,0.05); padding-bottom: env(safe-area-inset-bottom); }
+        .tab-item { flex: 1; border: none; background: none; color: #888; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 0.65rem; gap: 5px; cursor: pointer; }
+        .tab-item.active { color: var(--primary-color); }
+
+        .streak-card { padding: 25px; border-radius: 25px; text-align: center; color: white; background: var(--primary-color); margin-bottom: 20px; cursor: pointer; }
+        
+        .modal { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:2000; align-items:center; justify-content:center; }
+        .modal-content { background:var(--card-bg); width: 85%; padding:25px; border-radius:30px; }
+
+        #calendarGrid div { padding: 10px; border-radius: 10px; font-weight: 500; }
+        #printArea { display: none; padding: 40px; background: white; color: black; }
+    </style>
+</head>
+<body>
+
+<header>
+    <i class="fas fa-chevron-left back-btn" id="backBtn" onclick="goBack()"></i>
+    <h1 id="mainTitle">Daylog</h1>
+    <div style="width: 40px;"></div>
+</header>
+
+<div class="content-area" id="mainScrollArea">
+    <div id="page-home" class="page active">
+        <div onclick="openDetails(null)" style="background:var(--card-bg); padding:18px; border-radius:20px; color:#888; cursor:pointer; margin-bottom:15px; display:flex; justify-content:space-between; align-items:center;">
+            <span>Criar nova memória...</span>
+            <i class="fas fa-plus-circle" style="color:var(--primary-color); font-size: 1.4rem;"></i>
+        </div>
+        <div id="diaryEntries"></div>
+    </div>
+
+    <div id="page-calendar" class="page">
+        <div class="settings-group">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
+                <i class="fas fa-chevron-left" onclick="changeMonth(-1)"></i>
+                <b id="monthLabel"></b>
+                <i class="fas fa-chevron-right" onclick="changeMonth(1)"></i>
+            </div>
+            <div id="calendarGrid" style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; text-align:center;"></div>
+        </div>
+        <div id="calendarPreview"></div>
+    </div>
+
+    <div id="page-map" class="page"><div id="map"></div></div>
+
+    <div id="page-more" class="page">
+        <div class="streak-card" onclick="openStats()">
+            <div style="font-size: 2.2rem; font-weight: 800;"><span id="streakCount">0</span> <i class="fas fa-fire"></i></div>
+            <div style="font-size: 0.8rem;">CLIQUE PARA ESTATÍSTICAS</div>
+        </div>
+
+        <div class="settings-group">
+            <div style="display: flex; gap: 12px; justify-content: center; margin-bottom: 15px;">
+                <div onclick="setAccent('purple')" style="background:#6c5ce7; width:25px; height:25px; border-radius:50%; border:2px solid white; cursor:pointer;"></div>
+                <div onclick="setAccent('blue')" style="background:#0984e3; width:25px; height:25px; border-radius:50%; cursor:pointer;"></div>
+                <div onclick="setAccent('green')" style="background:#00b894; width:25px; height:25px; border-radius:50%; cursor:pointer;"></div>
+                <div onclick="setAccent('pink')" style="background:#fd79a8; width:25px; height:25px; border-radius:50%; cursor:pointer;"></div>
+                <div onclick="setAccent('orange')" style="background:#e17055; width:25px; height:25px; border-radius:50%; cursor:pointer;"></div>
+            </div>
+            <div class="setting-item"><span>Modo Escuro</span><button onclick="toggleTheme()" class="toggle-btn" id="darkBtn">OFF</button></div>
+            <div class="setting-item"><span>Início da Semana</span><button onclick="toggleWeekStart()" class="toggle-btn" id="weekBtn">Segunda</button></div>
+            <div class="setting-item"><span>Notificações</span><button onclick="requestNotif()" class="toggle-btn" id="notifBtn">Ativar</button></div>
+            <div class="setting-item">
+                <span>Fonte</span>
+                <select id="fontSelect" onchange="setFont(this.value)" style="border:none; background:var(--bg-color); color:var(--text-color); border-radius:5px;">
+                    <option value="system">System</option>
+                    <option value="serif">Serif</option>
+                    <option value="mono">Mono</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="settings-group">
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                <button class="toggle-btn" onclick="exportJSON()">Backup JSON</button>
+                <button class="toggle-btn" style="background:var(--primary-color); color:white;" onclick="exportPDF()">Exportar PDF</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="page-details" class="page">
+        <div class="settings-group">
+            <input type="text" id="entryTitle" placeholder="Título..." style="width:100%; border:none; background:none; font-size:1.3rem; font-weight:800; color:var(--text-color); outline:none; margin-bottom:10px;">
+            <input type="date" id="entryDate" style="border:none; background:var(--bg-color); color:var(--text-color); padding:12px; border-radius:12px; width:100%; margin-bottom:15px; font-family:inherit;">
+            <div class="toolbar">
+                <i class="fas fa-image" onclick="triggerFile('image')"></i>
+                <i class="fas fa-microphone" onclick="triggerFile('audio')"></i>
+                <i class="fas fa-map-marker-alt" onclick="handleLoc()" style="color:var(--primary-color)"></i>
+                <div class="word-count"><span id="liveWordCount">0</span> palavras</div>
+                <i class="fab fa-markdown" style="margin-left:auto; font-size:1rem; opacity:0.4;"></i>
+            </div>
+            <input type="file" id="fileInput" hidden>
+            <div id="richEditor" contenteditable="true" oninput="updateWordCount()" style="min-height:300px; outline:none; font-size:1.1rem; line-height:1.6;"></div>
+        </div>
+        <button onclick="saveEntry()" style="background:var(--primary-color); color:white; border:none; width:100%; padding:20px; border-radius:20px; font-weight:bold; cursor:pointer;">Guardar Memória</button>
+    </div>
+</div>
+
+<div id="statsModal" class="modal" onclick="this.style.display='none'">
+    <div class="modal-content" onclick="event.stopPropagation()">
+        <h3 style="margin-top:0; color:var(--primary-color); font-weight:800;">Os teus números</h3>
+        <p id="statWords"></p><p id="statPhotos"></p><p id="statAudios"></p><p id="statPlaces"></p>
+        <button class="toggle-btn" style="width:100%; background:var(--primary-color); color:white; border:none; padding:12px;" onclick="document.getElementById('statsModal').style.display='none'">Fechar</button>
+    </div>
+</div>
+
+<div id="printArea"></div>
+
+<nav class="tab-bar">
+    <button class="tab-item active" onclick="showPage('home', this)"><i class="fas fa-book-open"></i><span>Diário</span></button>
+    <button class="tab-item" onclick="showPage('calendar', this)"><i class="fas fa-calendar-alt"></i><span>Calendário</span></button>
+    <button class="tab-item" onclick="showPage('map', this)"><i class="fas fa-map-marked-alt"></i><span>Mapa</span></button>
+    <button class="tab-item" onclick="showPage('more', this)"><i class="fas fa-bars"></i><span>Mais</span></button>
+</nav>
+
+<script>
+    let entries = JSON.parse(localStorage.getItem('dayLogData')) || [];
+    let config = JSON.parse(localStorage.getItem('dayLogConfig')) || { theme: 'light', accent: 'purple', font: 'system', weekStart: 1, notifications: false };
+    let currentId = null, currentCoords = null, map, mapMarkers = [], calDate = new Date();
+
+    // --- NOTIFICAÇÕES ---
+    function requestNotif() {
+        Notification.requestPermission().then(perm => {
+            if(perm === 'granted') {
+                config.notifications = true;
+                saveConfig();
+                updateUI();
+                new Notification("Daylog", { body: "Notificações ativadas! Não te esqueças de escrever hoje." });
+            }
+        });
+    }
+
+    // --- ESTATÍSTICAS ---
+    function openStats() {
+        let w = 0, p = 0, a = 0, l = new Set();
+        entries.forEach(e => {
+            const div = document.createElement('div'); div.innerHTML = e.content;
+            w += div.innerText.trim().split(/\s+/).filter(x => x).length;
+            p += div.querySelectorAll('img').length;
+            a += div.querySelectorAll('audio').length;
+            if(e.coords) l.add(`${e.coords.lat},${e.coords.lng}`);
+        });
+        document.getElementById('statWords').innerText = `📝 Palavras: ${w}`;
+        document.getElementById('statPhotos').innerText = `🖼️ Imagens: ${p}`;
+        document.getElementById('statAudios').innerText = `🎙️ Áudios: ${a}`;
+        document.getElementById('statPlaces').innerText = `📍 Locais: ${l.size}`;
+        document.getElementById('statsModal').style.display = 'flex';
+    }
+
+    function updateStreak() {
+        const dates = [...new Set(entries.map(e => e.dateKey))].sort().reverse();
+        let s = 0, today = new Date(); today.setHours(0,0,0,0);
+        for(let d of dates) {
+            const entryDate = new Date(d);
+            const diff = (today - entryDate) / 86400000;
+            if(diff <= s + 1) s++; else break;
+        }
+        document.getElementById('streakCount').innerText = s;
+    }
+
+    // --- CALENDÁRIO ---
+    function renderCalendar() {
+        const grid = document.getElementById('calendarGrid');
+        grid.innerHTML = "";
+        document.getElementById('monthLabel').innerText = calDate.toLocaleDateString('pt-PT', { month:'long', year:'numeric' });
+        
+        const firstDay = new Date(calDate.getFullYear(), calDate.getMonth(), 1).getDay();
+        const daysInMonth = new Date(calDate.getFullYear(), calDate.getMonth() + 1, 0).getDate();
+        
+        // 1 para Segunda, 0 para Domingo
+        let offset = config.weekStart === 1 ? (firstDay === 0 ? 6 : firstDay - 1) : firstDay;
+
+        for(let i=0; i<offset; i++) grid.innerHTML += `<div></div>`;
+        for(let d=1; d<=daysInMonth; d++) {
+            const dKey = `${calDate.getFullYear()}-${String(calDate.getMonth()+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+            const hasEntry = entries.some(e => e.dateKey === dKey);
+            grid.innerHTML += `<div style="cursor:pointer; position:relative;" onclick="previewDay('${dKey}')">
+                ${d}${hasEntry ? '<div style="width:4px; height:4px; background:var(--primary-color); border-radius:50%; margin:2px auto 0;"></div>' : ''}
+            </div>`;
+        }
+    }
+    function changeMonth(dir) { calDate.setMonth(calDate.getMonth() + dir); renderCalendar(); }
+    function previewDay(k) {
+        const filtered = entries.filter(e => e.dateKey === k);
+        document.getElementById('calendarPreview').innerHTML = filtered.map(e => `
+            <div class="entry-card" onclick="openDetails(${e.id})"><b>${e.title}</b></div>
+        `).join('') || '<p style="text-align:center; opacity:0.3;">Vazio.</p>';
+    }
+
+    // --- EDITOR ---
+    function updateWordCount() {
+        const text = document.getElementById('richEditor').innerText || "";
+        document.getElementById('liveWordCount').innerText = text.trim() ? text.trim().split(/\s+/).length : 0;
+    }
+
+    function saveEntry() {
+        const val = document.getElementById('entryDate').value;
+        let content = document.getElementById('richEditor').innerHTML;
+        
+        // Processa Markdown se não houver media rica inserida manualmente
+        if (!content.includes('<img') && !content.includes('<audio')) {
+            content = marked.parse(document.getElementById('richEditor').innerText);
+        }
+
+        const e = {
+            id: currentId || Date.now(),
+            title: document.getElementById('entryTitle').value || 'Sem Título',
+            content: content,
+            dateKey: val,
+            coords: currentCoords,
+            dateString: new Date(val).toLocaleDateString('pt-PT', {day:'numeric', month:'long', year:'numeric'}),
+            timestamp: new Date(val).getTime()
+        };
+        
+        if(currentId) entries = entries.map(x => x.id === currentId ? e : x);
+        else entries.push(e);
+        
+        localStorage.setItem('dayLogData', JSON.stringify(entries));
+        updateStreak(); renderHome(); showPage('home');
+    }
+
+    // --- CORE UI ---
+    function setAccent(a) { config.accent = a; saveConfig(); updateUI(); }
+    function setFont(f) { config.font = f; saveConfig(); updateUI(); }
+    function toggleTheme() { config.theme = config.theme === 'light' ? 'dark' : 'light'; saveConfig(); updateUI(); }
+    function toggleWeekStart() { config.weekStart = config.weekStart === 1 ? 0 : 1; saveConfig(); updateUI(); renderCalendar(); }
+    
+    function saveConfig() { localStorage.setItem('dayLogConfig', JSON.stringify(config)); }
+
+    function updateUI() {
+        document.documentElement.setAttribute('data-theme', config.theme);
+        document.documentElement.setAttribute('data-accent', config.accent);
+        document.documentElement.setAttribute('data-font', config.font);
+        document.getElementById('darkBtn').innerText = config.theme === 'dark' ? 'ON' : 'OFF';
+        document.getElementById('weekBtn').innerText = config.weekStart === 1 ? 'Segunda' : 'Domingo';
+        document.getElementById('notifBtn').innerText = config.notifications ? 'Ativo' : 'Ativar';
+        if(config.notifications) document.getElementById('notifBtn').style.opacity = "0.5";
+    }
+
+    function renderHome() {
+        const c = document.getElementById('diaryEntries');
+        c.innerHTML = entries.sort((a,b)=>b.timestamp-a.timestamp).map(e => `
+            <div class="entry-card" onclick="openDetails(${e.id})">
+                <div class="delete-entry-btn" onclick="deleteEntry(${e.id}, event)"><i class="fas fa-trash"></i></div>
+                <div style="font-weight:800; color:var(--primary-color); font-size:1.1rem;">${e.title}</div>
+                <div style="font-size:0.7rem; opacity:0.5; margin-bottom:10px;">${e.dateString}</div>
+                <div class="entry-body">${e.content}</div>
+            </div>`).join('');
+    }
+
+    function showPage(id, btn) {
+        document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+        document.getElementById('page-'+id).classList.add('active');
+        document.getElementById('backBtn').style.display = id === 'details' ? 'block' : 'none';
+        if(btn) {
+            document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('active'));
+            btn.classList.add('active');
+        }
+        if(id === 'map') initMap();
+        if(id === 'calendar') renderCalendar();
+    }
+
+    function deleteEntry(id, event) {
+        event.stopPropagation();
+        if(confirm("Apagar esta memória para sempre?")) {
+            entries = entries.filter(e => e.id !== id);
+            localStorage.setItem('dayLogData', JSON.stringify(entries));
+            renderHome(); updateStreak();
+        }
+    }
+
+    function initMap() {
+        if (!map) {
+            map = L.map('map').setView([38.7, -9.1], 10);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+        }
+        mapMarkers.forEach(m => map.removeLayer(m));
+        entries.filter(e => e.coords).forEach(e => {
+            const m = L.marker([e.coords.lat, e.coords.lng]).addTo(map).bindPopup(`<b>${e.title}</b><br><button onclick="openDetails(${e.id})">Ver</button>`);
+            mapMarkers.push(m);
+        });
+        setTimeout(() => map.invalidateSize(), 200);
+    }
+
+    function openDetails(id) {
+        currentId = id; currentCoords = null;
+        if(!id) {
+            document.getElementById('richEditor').innerHTML = "";
+            document.getElementById('entryTitle').value = "";
+            document.getElementById('entryDate').value = new Date().toISOString().split('T')[0];
+        } else {
+            const e = entries.find(x => x.id === id);
+            document.getElementById('richEditor').innerHTML = e.content;
+            document.getElementById('entryTitle').value = e.title;
+            document.getElementById('entryDate').value = e.dateKey;
+            currentCoords = e.coords;
+        }
+        updateWordCount();
+        showPage('details');
+    }
+
+    function triggerFile(type) {
+        const input = document.getElementById('fileInput');
+        input.accept = type === 'image' ? "image/*" : "audio/*";
+        input.onchange = e => {
+            const file = e.target.files[0];
+            const reader = new FileReader();
+            reader.onload = res => {
+                const html = type === 'image' ? `<img src="${res.target.result}">` : `<audio controls src="${res.target.result}"></audio>`;
+                document.getElementById('richEditor').focus();
+                document.execCommand('insertHTML', false, html + '<br>');
+                updateWordCount();
+            };
+            reader.readAsDataURL(file);
+        };
+        input.click();
+    }
+
+    function handleLoc() { navigator.geolocation.getCurrentPosition(pos => { currentCoords = {lat: pos.coords.latitude, lng: pos.coords.longitude}; alert("📍 Localização capturada!"); }); }
+    function goBack() { showPage('home'); }
+    function exportJSON() { const b = new Blob([JSON.stringify(entries)], {type:'application/json'}); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download='daylog_backup.json'; a.click(); }
+    function exportPDF() {
+        const area = document.getElementById('printArea'); area.style.display = 'block';
+        area.innerHTML = `<h1>O Meu Diário</h1>` + entries.sort((a,b)=>b.timestamp-a.timestamp).map(e => `<div><h2>${e.title}</h2><p>${e.dateString}</p>${e.content}</div>`).join('<hr>');
+        html2pdf().from(area).save('diario.pdf').then(() => area.style.display = 'none');
+    }
+
+    window.onload = () => { updateUI(); renderHome(); updateStreak(); };
+</script>
+</body>
+</html>
